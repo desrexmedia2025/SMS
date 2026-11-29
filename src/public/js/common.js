@@ -834,6 +834,75 @@ window.SMS = (() => {
     }
   }
 
+  // Two-factor authentication settings (profile section, all dashboards).
+  // Wires the enable / confirm / disable controls when they are present.
+  function initTwoFactorSettings() {
+    const statusEl = document.getElementById('two-factor-status');
+    const enableBox = document.getElementById('two-factor-enable-box');
+    const enableBtn = document.getElementById('two-factor-enable-btn');
+    const confirmForm = document.getElementById('two-factor-confirm-form');
+    const disableForm = document.getElementById('two-factor-disable-form');
+    const feedbackEl = document.getElementById('two-factor-feedback');
+    if (!statusEl || !enableBtn) return;
+
+    function syncStatus() {
+      const enabled = Boolean(currentUser && currentUser.twoFactorEnabled);
+      statusEl.textContent = enabled ? 'Status: on' : 'Status: off';
+      enableBox.classList.toggle('hidden', enabled);
+      confirmForm.classList.toggle('hidden', enabled);
+      disableForm.classList.toggle('hidden', !enabled);
+    }
+
+    function showFeedback(message, type = 'info') {
+      if (!feedbackEl) return;
+      feedbackEl.textContent = message;
+      feedbackEl.className = `alert alert-${type}`;
+      feedbackEl.classList.remove('hidden');
+    }
+
+    enableBtn.addEventListener('click', async () => {
+      enableBtn.disabled = true;
+      try {
+        await api('/api/auth/2fa/setup', { method: 'POST' });
+        enableBox.classList.add('hidden');
+        confirmForm.classList.remove('hidden');
+        showFeedback('A confirmation code has been sent to your email. Enter it to finish enabling two-factor authentication.', 'info');
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      } finally {
+        enableBtn.disabled = false;
+      }
+    });
+
+    confirmForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById('two-factor-setup-code').value.trim();
+      try {
+        await api('/api/auth/2fa/setup/confirm', { method: 'POST', body: { code } });
+        if (currentUser) currentUser.twoFactorEnabled = true;
+        syncStatus();
+        showFeedback('Two-factor authentication is now enabled.', 'success');
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    });
+
+    disableForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const currentPassword = document.getElementById('two-factor-disable-password').value;
+      try {
+        await api('/api/auth/2fa/disable', { method: 'POST', body: { currentPassword } });
+        if (currentUser) currentUser.twoFactorEnabled = false;
+        syncStatus();
+        showFeedback('Two-factor authentication has been disabled.', 'success');
+      } catch (err) {
+        showFeedback(err.message, 'error');
+      }
+    });
+
+    syncStatus();
+  }
+
   function initPrivacyToggle(btnId = 'privacy-toggle-btn') {
     const btn = document.getElementById(btnId);
     const saved = sessionStorage.getItem('sms_privacy_masked') === '1';
@@ -3235,6 +3304,7 @@ window.SMS = (() => {
     initNotes,
     refreshNotes,
     closeNotes,
+    initTwoFactorSettings,
     setSessionToken,
     getSessionToken,
     getUser: () => currentUser,

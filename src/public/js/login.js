@@ -2,10 +2,14 @@
   const signinView = document.getElementById('signin-view');
   const registerPanel = document.getElementById('register-panel');
   const resetPanel = document.getElementById('reset-panel');
+  const twoFactorPanel = document.getElementById('two-factor-panel');
   const alertEl = document.getElementById('login-alert');
   const infoEl = document.getElementById('login-info');
   const registerFeedbackEl = document.getElementById('register-feedback');
   const resetFeedbackEl = document.getElementById('reset-feedback');
+  const twoFactorFeedbackEl = document.getElementById('two-factor-feedback');
+  const verifyResendRow = document.getElementById('verify-resend-row');
+  const verifyResendBtn = document.getElementById('verify-resend-btn');
   const form = document.getElementById('login-form');
   const submitBtn = document.getElementById('login-submit-btn');
   const registerForm = document.getElementById('student-register-form');
@@ -60,13 +64,18 @@
   function showSignInView() {
     registerPanel.classList.add('hidden');
     resetPanel.classList.add('hidden');
+    twoFactorPanel.classList.add('hidden');
+    verifyResendRow.classList.add('hidden');
     signinView.classList.remove('hidden');
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'LOG IN';
     document.getElementById('identifier').focus();
   }
 
   function showRegisterView() {
     signinView.classList.add('hidden');
     resetPanel.classList.add('hidden');
+    twoFactorPanel.classList.add('hidden');
     registerFeedbackEl.classList.add('hidden');
     registerPanel.classList.remove('hidden');
     document.getElementById('reg-first-name').focus();
@@ -75,8 +84,21 @@
   function showResetView() {
     signinView.classList.add('hidden');
     registerPanel.classList.add('hidden');
+    twoFactorPanel.classList.add('hidden');
     resetPanel.classList.remove('hidden');
     document.getElementById('reset-email').focus();
+  }
+
+  function showTwoFactorView(message) {
+    signinView.classList.add('hidden');
+    registerPanel.classList.add('hidden');
+    resetPanel.classList.add('hidden');
+    twoFactorPanel.classList.remove('hidden');
+    twoFactorFeedbackEl.textContent =
+      message || 'A sign-in code has been sent to your email. Enter it to continue.';
+    twoFactorFeedbackEl.className = 'alert alert-info';
+    twoFactorFeedbackEl.classList.remove('hidden');
+    document.getElementById('two-factor-code').focus();
   }
 
   const params = new URLSearchParams(window.location.search);
@@ -192,6 +214,7 @@
   async function performLogin(identifier, password) {
     alertEl.classList.add('hidden');
     infoEl.classList.add('hidden');
+    verifyResendRow.classList.add('hidden');
     submitBtn.disabled = true;
     submitBtn.textContent = 'SIGNING IN...';
     try {
@@ -199,14 +222,68 @@
         method: 'POST',
         body: { identifier, password },
       });
+      if (res.requiresTwoFactor) {
+        showTwoFactorView(res.message);
+        return;
+      }
       SMS.navigateAuthenticated(res.redirectTo, res.sessionToken);
     } catch (err) {
+      // Unverified accounts get a resend action instead of a password shake.
+      const needsVerification = /verify your email/i.test(err.message);
+      if (needsVerification) {
+        verifyResendRow.classList.remove('hidden');
+        const field = document.getElementById('password').closest('.login-pill-field');
+        if (field) field.classList.remove('input-error');
+      } else {
+        shakePasswordField();
+      }
       showError(err.message);
-      shakePasswordField();
       submitBtn.disabled = false;
       submitBtn.textContent = 'LOG IN';
     }
   }
+
+  verifyResendBtn.addEventListener('click', async () => {
+    verifyResendBtn.disabled = true;
+    try {
+      const email = document.getElementById('identifier').value.trim();
+      const res = await SMS.api('/api/auth/verify-email/resend', {
+        method: 'POST',
+        body: { email },
+      });
+      verifyResendRow.classList.add('hidden');
+      showInfo(res.message);
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      verifyResendBtn.disabled = false;
+    }
+  });
+
+  const twoFactorForm = document.getElementById('two-factor-form');
+  const twoFactorSubmitBtn = document.getElementById('two-factor-submit-btn');
+  twoFactorForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    twoFactorFeedbackEl.classList.add('hidden');
+    twoFactorSubmitBtn.disabled = true;
+    twoFactorSubmitBtn.textContent = 'VERIFYING...';
+    try {
+      const code = document.getElementById('two-factor-code').value.trim();
+      const res = await SMS.api('/api/auth/2fa/verify', {
+        method: 'POST',
+        body: { code },
+      });
+      SMS.navigateAuthenticated(res.redirectTo, res.sessionToken);
+    } catch (err) {
+      twoFactorFeedbackEl.textContent = err.message;
+      twoFactorFeedbackEl.className = 'alert alert-error';
+      twoFactorFeedbackEl.classList.remove('hidden');
+      twoFactorSubmitBtn.disabled = false;
+      twoFactorSubmitBtn.textContent = 'VERIFY & SIGN IN';
+    }
+  });
+
+  document.getElementById('two-factor-back-btn').addEventListener('click', showSignInView);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

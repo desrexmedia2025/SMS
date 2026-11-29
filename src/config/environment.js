@@ -114,6 +114,17 @@ const env = {
     },
   },
 
+  // Transactional email (Resend). When no API key is configured the mailer
+  // degrades gracefully: it logs the message instead of sending, so local
+  // development and tests keep working without a real mailbox.
+  mail: {
+    apiKey: (process.env.RESEND_API_KEY || '').trim(),
+    from: (process.env.MAIL_FROM || 'School Management System <onboarding@resend.dev>').trim(),
+    get isConfigured() {
+      return Boolean(this.apiKey);
+    },
+  },
+
   defaults: {
     currencyCode: (process.env.DEFAULT_CURRENCY_CODE || 'GHS').toUpperCase(),
     currencySymbol: process.env.DEFAULT_CURRENCY_SYMBOL || 'GH₵',

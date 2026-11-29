@@ -19,6 +19,14 @@ router.post('/register-student', authRateLimit, verifyCsrfToken, authController.
 router.post('/logout', verifyCsrfToken, authController.logout);
 router.post('/password-reset/request', authRateLimit, verifyCsrfToken, authController.requestReset);
 router.post('/password-reset/confirm', authRateLimit, verifyCsrfToken, authController.confirmReset);
+// Email verification (link clicked from the inbox, plus a resend action)
+router.get('/verify-email', authRateLimit, authController.verifyEmail);
+router.post('/verify-email/resend', authRateLimit, verifyCsrfToken, authController.resendVerification);
+// Two-factor authentication (emailed one-time code after the password step)
+router.post('/2fa/verify', authRateLimit, verifyCsrfToken, authController.verifyTwoFactor);
+router.post('/2fa/setup', authenticate, verifyCsrfToken, authController.setupTwoFactor);
+router.post('/2fa/setup/confirm', authenticate, verifyCsrfToken, authController.confirmTwoFactorSetup);
+router.post('/2fa/disable', authenticate, verifyCsrfToken, authController.disableTwoFactor);
 router.post('/password/change', authenticate, verifyCsrfToken, authController.changePassword);
 router.post('/terms/accept', authenticate, verifyCsrfToken, authController.acceptTerms);
 router.patch('/preferences', authenticate, verifyCsrfToken, authController.updatePreferences);

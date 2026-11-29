@@ -18,6 +18,7 @@
   SMS.initMessageBell();
   SMS.initMessaging();
   SMS.initNotes();
+  SMS.initTwoFactorSettings();
   SMS.initProfileAvatar();
   SMS.initProfileAvatar({
     imgId: 'prof-avatar-img',

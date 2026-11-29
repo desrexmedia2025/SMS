@@ -2082,16 +2082,20 @@ async function reviewStudentRegistrationRequest({
     const hasLocalPw = Boolean(reqRow.password_hash && String(reqRow.password_hash).trim());
     const googleSubId = reqRow.google_subject_id || null;
     const provider = googleSubId ? (hasLocalPw ? 'both' : 'google') : 'local';
+    // Google already verified the email address; self-registered students must
+    // confirm theirs before they can sign in (verification email sent below).
+    const startsVerified = googleSubId ? 1 : 0;
 
     const uRes = await tx.run(
       `INSERT INTO users (username, email, password_hash, full_name, phone, status, email_verified, google_subject_id, auth_provider)
-       VALUES (?, ?, ?, ?, ?, 'active', 1, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
       [
         finalUsername,
         reqRow.email.toLowerCase(),
         hasLocalPw ? reqRow.password_hash : null,
         `${reqRow.first_name} ${reqRow.last_name}`,
         reqRow.phone || reqRow.guardian_phone || '',
+        startsVerified,
         googleSubId,
         provider,
       ]
@@ -2167,7 +2171,15 @@ async function reviewStudentRegistrationRequest({
       admissionNumber: finalAdm,
       username: finalUsername,
       email: reqRow.email.toLowerCase(),
+      needsVerification: !startsVerified,
     };
+  }).then(async (result) => {
+    // Email the new student their verification link (best-effort).
+    if (result.needsVerification) {
+      const authService = require('./auth.service');
+      await authService.issueEmailVerification(result.userId, { ipAddress });
+    }
+    return result;
   });
 }
 

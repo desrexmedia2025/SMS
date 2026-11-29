@@ -52,6 +52,11 @@
 
           <div id="login-alert" class="alert alert-error hidden" style="text-align:left;"></div>
           <div id="login-info" class="alert alert-info hidden" style="text-align:left;"></div>
+          <div id="verify-resend-row" class="hidden" style="margin-top:8px;">
+            <button type="button" id="verify-resend-btn" class="login-text-link">
+              Resend verification email
+            </button>
+          </div>
 
           <div id="google-sso-block">
             <a href="/auth/google" id="google-login-btn" class="google-btn">
@@ -109,6 +114,42 @@
               <button type="button" id="toggle-register-btn" class="login-inline-link">create one</button>
             </div>
           </form>
+        </div>
+
+        <!-- Two-Factor Authentication Challenge View -->
+        <div id="two-factor-panel" class="hidden">
+          <h2 class="login-welcome-heading" style="font-size:27px;">two-factor sign-in</h2>
+          <p class="login-welcome-sub" style="margin-bottom:14px;">
+            We sent a sign-in code to your email. Enter it to finish signing in.
+          </p>
+
+          <div id="two-factor-feedback" class="alert alert-info hidden" style="text-align:left;"></div>
+
+          <form id="two-factor-form" class="login-pill-form">
+            <div class="login-pill-field">
+              <input
+                type="text"
+                id="two-factor-code"
+                placeholder="6-Digit Sign-In Code"
+                aria-label="6-Digit Sign-In Code"
+                autocomplete="one-time-code"
+                inputmode="numeric"
+                maxlength="6"
+                required
+              >
+            </div>
+            <div class="login-submit-row">
+              <button type="submit" id="two-factor-submit-btn" class="login-pill-submit" style="min-width:180px;">
+                VERIFY &amp; SIGN IN
+              </button>
+            </div>
+          </form>
+
+          <div class="login-bottom-prompt" style="margin-top:18px;">
+            <button type="button" id="two-factor-back-btn" class="login-inline-link">
+              Back to sign in
+            </button>
+          </div>
         </div>
 
         <!-- Student-Only Create Account / Join Proposal View -->
@@ -314,8 +355,8 @@
     </div>
   </div>
 
-  <script src="/js/common.js?v=9.1"></script>
+  <script src="/js/common.js?v=9.2"></script>
   <script src="/js/age-picker.js?v=9.0"></script>
-  <script src="/js/login.js?v=9.0"></script>
+  <script src="/js/login.js?v=9.1"></script>
 </body>
 </html>

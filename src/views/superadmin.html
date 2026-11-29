@@ -1254,6 +1254,23 @@
                 <button class="btn btn-primary btn-sm" type="submit">Update Password</button>
               </form>
             </div>
+            <div class="card">
+              <div class="card-header"><h2 class="card-title">Two-Factor Authentication</h2></div>
+              <p class="muted-sm" id="two-factor-status">Status: off</p>
+              <p class="muted-sm">When on, signing in asks for a one-time code sent to your email after your password.</p>
+              <div id="two-factor-enable-box">
+                <button type="button" class="btn btn-primary btn-sm" id="two-factor-enable-btn">Enable Two-Factor</button>
+              </div>
+              <form id="two-factor-confirm-form" class="hidden">
+                <div class="form-group"><label>Confirmation Code (check your email)</label><input type="text" id="two-factor-setup-code" inputmode="numeric" maxlength="6" required></div>
+                <button class="btn btn-primary btn-sm" type="submit">Confirm &amp; Enable</button>
+              </form>
+              <form id="two-factor-disable-form" class="hidden">
+                <div class="form-group"><label>Current Password</label><input type="password" id="two-factor-disable-password" required></div>
+                <button class="btn btn-secondary btn-sm" type="submit">Disable Two-Factor</button>
+              </form>
+              <div id="two-factor-feedback" class="alert alert-info hidden" style="margin-top:10px;"></div>
+            </div>
           </div>
         </section>
 
@@ -1497,7 +1514,7 @@
     </div>
   </div>
 
-  <script src="/js/common.js?v=9.1"></script>
+  <script src="/js/common.js?v=9.2"></script>
   <script src="/js/age-picker.js?v=9.0"></script>
   <script src="/js/superadmin.js?v=9.0"></script>
 </body>

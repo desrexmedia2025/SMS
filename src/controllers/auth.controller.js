@@ -227,6 +227,23 @@ async function login(req, res) {
     ipAddress: req.ip,
   });
 
+  // Two-factor accounts stop at the challenge step: no authenticated session
+  // is created until the emailed code is verified.
+  if (user.twoFactorEnabled) {
+    const userRow = await userModel.findById(user.id);
+    await authService.beginTwoFactorChallenge(userRow, { ipAddress: req.ip });
+    req.session.pendingTwoFactorUserId = user.id;
+    req.session.pendingTwoFactorAt = Date.now();
+    await new Promise((resolve, reject) =>
+      req.session.save((err) => (err ? reject(err) : resolve()))
+    );
+    return res.json({
+      ok: true,
+      requiresTwoFactor: true,
+      message: 'A sign-in code has been sent to your email. Enter it to continue.',
+    });
+  }
+
   await regenerateSessionWithUser(req, user);
 
   return res.json({
@@ -236,6 +253,43 @@ async function login(req, res) {
     sessionToken: signSessionId(req.sessionID),
     redirectTo,
   });
+}
+
+async function verifyTwoFactor(req, res) {
+  const code = requireString(req.body.code, 'Sign-in code', { min: 4, max: 12 });
+  const pendingUserId = req.session && req.session.pendingTwoFactorUserId;
+  if (!pendingUserId) {
+    throw new AppError(400, 'No sign-in code is pending. Please sign in again.');
+  }
+  const { user } = await authService.verifyTwoFactorCode(pendingUserId, code, {
+    ipAddress: req.ip,
+  });
+  const redirectTo = userModel.dashboardPathForRole(user.role);
+  await regenerateSessionWithUser(req, user);
+  return res.json({
+    ok: true,
+    user,
+    csrfToken: req.session.csrfToken,
+    sessionToken: signSessionId(req.sessionID),
+    redirectTo,
+  });
+}
+
+async function setupTwoFactor(req, res) {
+  const result = await authService.setupTwoFactor(req.user.id, { ipAddress: req.ip });
+  return res.json({ ok: true, ...result, message: 'A confirmation code has been sent to your email.' });
+}
+
+async function confirmTwoFactorSetup(req, res) {
+  const code = requireString(req.body.code, 'Setup code', { min: 4, max: 12 });
+  const result = await authService.confirmTwoFactorSetup(req.user.id, code, { ipAddress: req.ip });
+  return res.json({ ok: true, ...result, message: 'Two-factor authentication is now enabled.' });
+}
+
+async function disableTwoFactor(req, res) {
+  const currentPassword = requireString(req.body.currentPassword, 'Current password', { min: 1, max: 200 });
+  const result = await authService.disableTwoFactor(req.user.id, currentPassword, { ipAddress: req.ip });
+  return res.json({ ok: true, ...result, message: 'Two-factor authentication has been disabled.' });
 }
 
 async function logout(req, res) {
@@ -269,7 +323,7 @@ async function requestReset(req, res) {
   return res.json({
     ok: true,
     message:
-      'If an active school account matches that email, a one-time password reset code has been dispatched through School Administration.',
+      'If an active school account matches that email, a one-time password reset code has been sent to your email inbox.',
   });
 }
 
@@ -308,6 +362,60 @@ async function confirmReset(req, res) {
   return res.json({
     ok: true,
     message: 'Password updated successfully. You may now sign in.',
+  });
+}
+
+// ---------------- Email Verification ----------------
+async function verifyEmail(req, res) {
+  const token = String(req.query.token || '').trim();
+  try {
+    await authService.verifyEmailByToken(token);
+  } catch (err) {
+    const wantsJson = req.originalUrl.startsWith('/api/') || req.headers.accept?.includes('application/json');
+    if (wantsJson) throw err;
+    return res.status(err.statusCode || 400).send(verifyResultPage(false, err.message));
+  }
+  const wantsJson = req.originalUrl.startsWith('/api/') || req.headers.accept?.includes('application/json');
+  if (wantsJson) {
+    return res.json({ ok: true, message: 'Your email address has been verified. You can now sign in.' });
+  }
+  return res.send(verifyResultPage(true));
+}
+
+function verifyResultPage(success, message) {
+  const heading = success ? 'Email verified' : 'Verification failed';
+  const body = success
+    ? 'Your email address has been confirmed. You can now sign in to your school account.'
+    : escapeHtml(message || 'This verification link is invalid or has expired.');
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${heading} - School Management System</title>
+<link rel="stylesheet" href="/css/styles.css"></head>
+<body class="centered-shell">
+  <div class="card status-card">
+    <div class="badge ${success ? 'badge-success' : 'badge-danger'}">${success ? 'Verified' : 'Not verified'}</div>
+    <h1>${heading}</h1>
+    <p>${body}</p>
+    <a href="/login" class="btn btn-primary">Go to Sign In</a>
+  </div>
+</body></html>`;
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function resendVerification(req, res) {
+  const email = requireEmail(req.body.email);
+  await authService.resendEmailVerification(email, { ipAddress: req.ip });
+  return res.json({
+    ok: true,
+    message: 'If an unverified account matches that email, a new verification link has been sent.',
   });
 }
 
@@ -744,10 +852,16 @@ module.exports = {
   regenerateSessionWithUser,
   getSessionStatus,
   login,
+  verifyTwoFactor,
+  setupTwoFactor,
+  confirmTwoFactorSetup,
+  disableTwoFactor,
   registerStudent,
   logout,
   requestReset,
   confirmReset,
+  verifyEmail,
+  resendVerification,
   changePassword,
   acceptTerms,
   updatePreferences,

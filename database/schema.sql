@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS users (
   status VARCHAR(24) NOT NULL DEFAULT 'active',
   password_reset_token_hash VARCHAR(255) DEFAULT NULL,
   password_reset_expires_at DATETIME DEFAULT NULL,
+  email_verification_token_hash VARCHAR(255) DEFAULT NULL,
+  email_verification_expires_at DATETIME DEFAULT NULL,
+  two_factor_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  two_factor_code_hash VARCHAR(255) DEFAULT NULL,
+  two_factor_expires_at DATETIME DEFAULT NULL,
+  two_factor_attempts INT NOT NULL DEFAULT 0,
   last_login_at DATETIME DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP

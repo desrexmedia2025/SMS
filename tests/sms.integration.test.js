@@ -20,6 +20,7 @@ const db = require('../src/config/database');
 const { seedDemoData } = require('../database/seeds/seed');
 const { createApp } = require('../src/app');
 const accountLinkingService = require('../src/services/accountLinking.service');
+const authService = require('../src/services/auth.service');
 const userModel = require('../src/models/user.model');
 
 let server;
@@ -824,6 +825,26 @@ test('13. School Management System branding, student-only join proposals (Supera
   assert.equal(approveRes.status, 200);
   assert.equal(approveRes.json.status, 'approved');
   assert.match(approveRes.json.admissionNumber, /^ADM-/);
+
+  // New accounts must verify their email before signing in: login is blocked
+  // until the verification link is used.
+  const unverifiedLogin = await publicClient.request('/api/auth/login', {
+    method: 'POST',
+    body: { identifier: 'nana.adjei@student.school.edu.gh', password: 'Nana#Student2026!' },
+  });
+  assert.equal(unverifiedLogin.status, 403);
+  assert.match(unverifiedLogin.json.error, /verify your email/i);
+
+  // Simulate the student opening the verification link from their inbox.
+  const nanaRow = await db.get('SELECT id FROM users WHERE LOWER(email) = ?', [
+    'nana.adjei@student.school.edu.gh',
+  ]);
+  const issued = await authService.issueEmailVerification(nanaRow.id);
+  assert.equal(issued.issued, true);
+  const verifyRes = await publicClient.request(
+    `/api/auth/verify-email?token=${encodeURIComponent(issued.verificationTokenInternal)}`
+  );
+  assert.equal(verifyRes.status, 200);
 
   // Student can now sign in and access their personal Student Dashboard
   const approvedStudent = new SessionClient();
@@ -4926,4 +4947,85 @@ test('40. The public landing page greets visitors before they sign in', async ()
     'utf8'
   );
   assert.match(teacherMigration, /ALTER TABLE teachers ADD COLUMN date_of_birth/, 'teachers must store a date of birth');
+});
+
+test('41. Two-factor sign-in: setup emails a code, login stops at the challenge, disable restores single-step sign-in', async () => {
+  const mailService = require('../src/services/mail.service');
+
+  function lastCodeFor(email) {
+    for (let i = mailService.outbox.length - 1; i >= 0; i -= 1) {
+      const entry = mailService.outbox[i];
+      if (entry.to === email && /sign-in code/.test(entry.subject)) {
+        const match = entry.text.match(/sign-in code is: (\d{6})/);
+        if (match) return match[1];
+      }
+    }
+    return null;
+  }
+
+  // The teacher turns on 2FA: setup emails a confirmation code, confirming switches it on.
+  const teacher = new SessionClient();
+  await teacher.login('kofi.mensah@school.edu.gh', 'Teacher@2026!');
+  const setupRes = await teacher.request('/api/auth/2fa/setup', { method: 'POST' });
+  assert.equal(setupRes.status, 200);
+  assert.equal(setupRes.json.setupPending, true);
+
+  const setupCode = lastCodeFor('kofi.mensah@school.edu.gh');
+  assert.ok(setupCode, 'the setup email must carry the 6-digit code');
+  const confirmRes = await teacher.request('/api/auth/2fa/setup/confirm', {
+    method: 'POST',
+    body: { code: setupCode },
+  });
+  assert.equal(confirmRes.status, 200);
+  assert.equal(confirmRes.json.enabled, true);
+
+  // Signing in now stops at the challenge: no session until the emailed code verifies.
+  const challenger = new SessionClient();
+  const challengeRes = await challenger.login('kofi.mensah@school.edu.gh', 'Teacher@2026!');
+  assert.equal(challengeRes.status, 200);
+  assert.equal(challengeRes.json.requiresTwoFactor, true);
+  assert.equal(challengeRes.json.sessionToken, undefined);
+  const blockedSess = await challenger.request('/api/auth/session');
+  assert.equal(blockedSess.json.authenticated, false);
+
+  // A wrong code is rejected; the correct emailed code completes the sign-in.
+  const wrongRes = await challenger.request('/api/auth/2fa/verify', {
+    method: 'POST',
+    body: { code: '000000' },
+  });
+  assert.equal(wrongRes.status, 401);
+  const loginCode = lastCodeFor('kofi.mensah@school.edu.gh');
+  assert.ok(loginCode, 'the challenge email must carry the 6-digit code');
+  const verifyRes = await challenger.request('/api/auth/2fa/verify', {
+    method: 'POST',
+    body: { code: loginCode },
+  });
+  assert.equal(verifyRes.status, 200);
+  assert.equal(verifyRes.json.redirectTo, '/dashboard/teacher');
+  assert.ok(verifyRes.json.sessionToken);
+  const teacherSess = await challenger.request('/api/auth/session');
+  assert.equal(teacherSess.json.authenticated, true);
+  assert.equal(teacherSess.json.user.twoFactorEnabled, true);
+
+  // Disabling 2FA with the current password restores single-step sign-in.
+  const disableRes = await challenger.request('/api/auth/2fa/disable', {
+    method: 'POST',
+    body: { currentPassword: 'Teacher@2026!' },
+  });
+  assert.equal(disableRes.status, 200);
+  assert.equal(disableRes.json.disabled, true);
+  const plain = new SessionClient();
+  const plainLogin = await plain.login('kofi.mensah@school.edu.gh', 'Teacher@2026!');
+  assert.equal(plainLogin.json.requiresTwoFactor, undefined);
+  assert.equal(plainLogin.json.redirectTo, '/dashboard/teacher');
+
+  // The resend endpoint never reveals whether an account exists or is verified.
+  const anonClient = new SessionClient();
+  await anonClient.request('/api/auth/session');
+  const resendRes = await anonClient.request('/api/auth/verify-email/resend', {
+    method: 'POST',
+    body: { email: 'nobody@school.edu.gh' },
+  });
+  assert.equal(resendRes.status, 200);
+  assert.match(resendRes.json.message, /new verification link/);
 });
