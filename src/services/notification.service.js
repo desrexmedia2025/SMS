@@ -330,13 +330,26 @@ async function pendingForRole(user) {
 // Public API
 // -----------------------------------------------------------------------------
 async function listNotifications(user) {
-  const [messages, announcements, pending] = await Promise.all([
+  // Each source is independent: if one of them faults (for example a table a
+  // deployment has not created yet) the bell still renders the rest instead
+  // of failing the whole request and alarming the visitor on every page.
+  const [messages, announcements, pending] = await Promise.allSettled([
     messagingService.getUnreadSummary(user),
     announcementNotifications(user),
     pendingForRole(user),
-  ]);
+  ]).then((results) =>
+    results.map((result) => {
+      if (result.status === 'fulfilled') return result.value;
+      const logger = require('../utils/logger');
+      logger.error('Notification source failed', { error: result.reason && result.reason.message });
+      return undefined;
+    })
+  );
+  const safeMessages = messages || { unreadThreads: 0, items: [] };
+  const safeAnnouncements = announcements || [];
+  const safePending = pending || [];
 
-  const messageItems = (messages.items || []).map((m) => ({
+  const messageItems = (safeMessages.items || []).map((m) => ({
     key: `message:${m.id}`,
     kind: 'message',
     label: KIND_LABELS.message,
@@ -348,7 +361,7 @@ async function listNotifications(user) {
     target: { section: 'messages', threadId: Number(m.id) },
   }));
 
-  const items = [...messageItems, ...announcements, ...pending]
+  const items = [...messageItems, ...safeAnnouncements, ...safePending]
     .sort((a, b) => {
       if (Boolean(a.unread) !== Boolean(b.unread)) return a.unread ? -1 : 1;
       return String(b.at || '').localeCompare(String(a.at || ''));
@@ -356,11 +369,11 @@ async function listNotifications(user) {
     .slice(0, MAX_ITEMS);
 
   const unread =
-    Number(messages.unreadThreads || 0) +
-    announcements.filter((a) => a.unread).length +
-    pending.length;
+    Number(safeMessages.unreadThreads || 0) +
+    safeAnnouncements.filter((a) => a.unread).length +
+    safePending.length;
 
-  return { unread, unreadThreads: Number(messages.unreadThreads || 0), items };
+  return { unread, unreadThreads: Number(safeMessages.unreadThreads || 0), items };
 }
 
 async function markAnnouncementRead(user, announcementId) {

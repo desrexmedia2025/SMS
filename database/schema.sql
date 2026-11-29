@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS teachers (
   specialization VARCHAR(120) NOT NULL DEFAULT '',
   department VARCHAR(100) NOT NULL DEFAULT '',
   hire_date VARCHAR(20) NOT NULL DEFAULT '',
+  date_of_birth VARCHAR(20) NOT NULL DEFAULT '',
   status VARCHAR(24) NOT NULL DEFAULT 'active',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_teachers_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
@@ -704,8 +705,77 @@ CREATE TABLE IF NOT EXISTS announcement_classes (
   CONSTRAINT fk_ac_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Messaging (migration 016): threaded inbox with attachments and read state.
+CREATE TABLE IF NOT EXISTS message_threads (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  subject VARCHAR(160) NOT NULL DEFAULT '',
+  audience_type VARCHAR(20) NOT NULL DEFAULT 'user',
+  audience_value VARCHAR(80) NOT NULL DEFAULT '',
+  audience_label VARCHAR(160) NOT NULL DEFAULT '',
+  created_by_user_id INT NOT NULL,
+  last_message_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS message_participants (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  thread_id INT NOT NULL,
+  user_id INT NOT NULL,
+  last_read_at DATETIME DEFAULT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (thread_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  thread_id INT NOT NULL,
+  sender_user_id INT NOT NULL,
+  body TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE INDEX IF NOT EXISTS idx_messages_thread ON messages (thread_id, id);
+CREATE INDEX IF NOT EXISTS idx_message_participants_user ON message_participants (user_id);
+CREATE INDEX IF NOT EXISTS idx_message_threads_last_message ON message_threads (last_message_at);
 
+-- Report cards (migration 017): one generated card per student per term.
+CREATE TABLE IF NOT EXISTS report_cards (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  student_id INT NOT NULL,
+  class_id INT NOT NULL,
+  academic_year_id INT NOT NULL,
+  term_id INT NOT NULL,
+  overall_average DECIMAL(6,2) NOT NULL DEFAULT 0.00,
+  gpa DECIMAL(4,2) NOT NULL DEFAULT 0.00,
+  overall_grade VARCHAR(10) NOT NULL DEFAULT '',
+  class_position INT DEFAULT NULL,
+  class_size INT NOT NULL DEFAULT 0,
+  subjects_count INT NOT NULL DEFAULT 0,
+  attendance_summary VARCHAR(80) NOT NULL DEFAULT '',
+  teacher_remark TEXT,
+  headteacher_remark TEXT,
+  generated_by_user_id INT DEFAULT NULL,
+  generated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (student_id, academic_year_id, term_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE INDEX IF NOT EXISTS idx_report_cards_class ON report_cards (class_id, academic_year_id, term_id);
+CREATE INDEX IF NOT EXISTS idx_report_cards_student ON report_cards (student_id);
+
+-- Personal notes (migration 020): private notes on every dashboard.
+CREATE TABLE IF NOT EXISTS notes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  title VARCHAR(200) NOT NULL DEFAULT '',
+  content TEXT,
+  excerpt VARCHAR(300) NOT NULL DEFAULT '',
+  color VARCHAR(9) NOT NULL DEFAULT '#1d4ed8',
+  pinned TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_notes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX IF NOT EXISTS idx_notes_user_updated ON notes (user_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_notes_user_pinned ON notes (user_id, pinned);
