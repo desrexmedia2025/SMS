@@ -2492,7 +2492,13 @@ window.SMS = (() => {
       renderNoteList();
       renderNoteEditor();
     } catch (err) {
-      toast(err.message, 'error');
+      // The notebook is a background widget: a failed load must never alarm
+      // the visitor with an error toast. Log it and show the empty state.
+      console.error('[SMS] notes failed to load', err);
+      NOTES_STATE.items = [];
+      NOTES_STATE.ready = true;
+      renderNoteList();
+      renderNoteEditor();
     }
   }
 

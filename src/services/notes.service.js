@@ -65,24 +65,37 @@ async function loadNoteRow(user, noteId) {
 }
 
 async function listNotes(user, { search = '', limit = 200 } = {}) {
-  const term = String(search || '').trim();
-  const rows = term
-    ? await db.query(
-        `SELECT id, user_id, title, content, excerpt, color, pinned, created_at, updated_at
-         FROM notes
-         WHERE user_id = ? AND (title LIKE ? OR excerpt LIKE ? OR content LIKE ?)
-         ORDER BY pinned DESC, updated_at DESC
-         LIMIT ?`,
-        [user.id, `%${term}%`, `%${term}%`, `%${term}%`, Number(limit) || 200]
-      )
-    : await db.query(
-        `SELECT id, user_id, title, content, excerpt, color, pinned, created_at, updated_at
-         FROM notes
-         WHERE user_id = ?
-         ORDER BY pinned DESC, updated_at DESC
-         LIMIT ?`,
-        [user.id, Number(limit) || 200]
-      );
+  // Notes are a background widget on every dashboard: if the notes table is
+  // unavailable (for example a deployment that has not run migration 020 yet)
+  // the dashboard must still load. Degrade to an empty notebook instead of
+  // failing the whole request and alarming the visitor.
+  let rows;
+  try {
+    const term = String(search || '').trim();
+    rows = term
+      ? await db.query(
+          `SELECT id, user_id, title, content, excerpt, color, pinned, created_at, updated_at
+           FROM notes
+           WHERE user_id = ? AND (title LIKE ? OR excerpt LIKE ? OR content LIKE ?)
+           ORDER BY pinned DESC, updated_at DESC
+           LIMIT ?`,
+          [user.id, `%${term}%`, `%${term}%`, `%${term}%`, Number(limit) || 200]
+        )
+      : await db.query(
+          `SELECT id, user_id, title, content, excerpt, color, pinned, created_at, updated_at
+           FROM notes
+           WHERE user_id = ?
+           ORDER BY pinned DESC, updated_at DESC
+           LIMIT ?`,
+          [user.id, Number(limit) || 200]
+        );
+  } catch (err) {
+    const logger = require('../utils/logger');
+    logger.error('Notes list unavailable; returning empty notebook', {
+      error: err && err.message,
+    });
+    rows = [];
+  }
   return {
     items: rows.map((row) => shapeRow(row, { includeContent: false })),
     colors: [...NOTE_COLORS],

@@ -12,20 +12,12 @@ const { parsePagination, buildPaginatedResult } = require('../utils/pagination')
 
 async function getOverview() {
   const context = await systemModel.getSchoolContext();
-  const [
-    studentsCnt,
-    teachersCnt,
-    classesCnt,
-    usersCnt,
-    pendingMarkCorr,
-    pendingProfReq,
-    pendingStuReq,
-    attSummary,
-    managedFinance,
-    recentAudits,
-    announcements,
-    analytics,
-  ] = await Promise.all([
+  // The overview is the first thing the Superadmin sees. Each metric is
+  // independent, so a single failing query (for example a table a deployment
+  // has not created yet) must not fail the whole dashboard and alarm the
+  // visitor. Degrade each failed source to a safe empty value instead.
+  const logger = require('../utils/logger');
+  const settled = await Promise.allSettled([
     db.get("SELECT COUNT(*) AS cnt FROM students WHERE status = 'active'"),
     db.get("SELECT COUNT(*) AS cnt FROM teachers WHERE status = 'active'"),
     db.get("SELECT COUNT(*) AS cnt FROM classes WHERE status = 'active'"),
@@ -49,6 +41,33 @@ async function getOverview() {
     systemModel.listAnnouncementsForAudience(['all', 'superadmin', 'teachers', 'students', 'financial', 'class']),
     analyticsService.getSiteAnalytics({ days: 14 }),
   ]);
+  const value = (index, fallback) => {
+    const result = settled[index];
+    if (result.status === 'fulfilled') return result.value;
+    logger.error('Overview source failed', { error: result.reason && result.reason.message });
+    return fallback;
+  };
+  const studentsCnt = value(0, { cnt: 0 });
+  const teachersCnt = value(1, { cnt: 0 });
+  const classesCnt = value(2, { cnt: 0 });
+  const usersCnt = value(3, { cnt: 0 });
+  const pendingMarkCorr = value(4, { cnt: 0 });
+  const pendingProfReq = value(5, { cnt: 0 });
+  const pendingStuReq = value(6, { cnt: 0 });
+  const attSummary = value(7, { total_records: 0, present_records: 0 });
+  const managedFinance = value(8, {
+    netBilled: 0,
+    totalCollected: 0,
+    totalOutstanding: 0,
+    collectionRate: 0,
+    paystackCollected: 0,
+    termRevenueTarget: 0,
+    targetAttainmentRate: 0,
+    treasuryPosition: 0,
+  });
+  const recentAudits = value(9, []);
+  const announcements = value(10, []);
+  const analytics = value(11, null);
 
   const totalAtt = Number(attSummary?.total_records || 0);
   const presentAtt = Number(attSummary?.present_records || 0);

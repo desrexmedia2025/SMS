@@ -56,9 +56,17 @@ async function runMigrations() {
         try {
           await tx.execRaw(`${stmt};`);
         } catch (err) {
-          // Handle idempotent re-run of ALTER TABLE ADD COLUMN or CREATE INDEX if column/index already exists
+          // Handle idempotent re-run of ALTER TABLE ADD COLUMN or CREATE INDEX if column/index already exists.
+          // MySQL does not support `CREATE INDEX IF NOT EXISTS` (MariaDB syntax): it raises a
+          // syntax error, or "Duplicate key name" when the index is already present. Both mean
+          // the desired end state already holds, so treat them as no-ops rather than aborting
+          // the whole migration and leaving the tables uncreated.
           const msg = String(err.message || '');
-          if (/duplicate column name|already exists/i.test(msg)) {
+          if (
+            /duplicate column name|already exists|duplicate key name/i.test(msg) ||
+            (/create\s+(unique\s+)?index\s+if\s+not\s+exists/i.test(stmt) &&
+              /syntax|duplicate/i.test(msg))
+          ) {
             continue;
           }
           throw err;

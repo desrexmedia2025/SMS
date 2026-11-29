@@ -350,20 +350,34 @@ async function financialEvents(range) {
 
 async function getCalendarEvents(user, query = {}) {
   const range = normaliseRange(query.from, query.to);
-  let events = [];
+  // The overview calendar is a background widget: each feed is independent, so
+  // a single failing source (for example a table a deployment has not created
+  // yet) must not fail the whole calendar and alarm the visitor.
+  const logger = require('../utils/logger');
+  const settle = async (label, fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      logger.error('Calendar source failed', { source: label, error: err && err.message });
+      return [];
+    }
+  };
 
+  let events = [];
   if (user.role === 'superadmin') {
-    events = await superadminEvents(range);
+    events = await settle('superadmin', () => superadminEvents(range));
   } else if (user.role === 'teacher') {
-    events = await teacherEvents(user, range);
+    events = await settle('teacher', () => teacherEvents(user, range));
   } else if (user.role === 'student') {
-    events = await studentEvents(user, range);
+    events = await settle('student', () => studentEvents(user, range));
   } else if (user.role === 'financial') {
-    events = await financialEvents(range);
+    events = await settle('financial', () => financialEvents(range));
   }
 
   // School-wide events published by the Superadmin appear on every dashboard
-  const schoolEvents = await schoolEventService.getSchoolEventsForRole(user.role, range);
+  const schoolEvents = await settle('school_events', () =>
+    schoolEventService.getSchoolEventsForRole(user.role, range)
+  );
   events = events.concat(schoolEvents);
 
   const byDate = new Map();
